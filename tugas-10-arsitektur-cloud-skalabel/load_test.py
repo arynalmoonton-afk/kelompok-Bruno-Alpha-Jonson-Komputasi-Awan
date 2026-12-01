@@ -17,23 +17,25 @@ CONCURRENCY = 30
 
 hasil = Counter()
 lock = threading.Lock()
+sem = threading.Semaphore(CONCURRENCY)
 
 
 def kirim_request():
-    # TODO 1: lakukan GET request ke TARGET_URL, baca body response
-    # (yang berisi INSTANCE_ID dari app/app.py), lalu update `hasil`
-    # (Counter) dengan lock supaya thread-safe.
-    try:
-        with urllib.request.urlopen(TARGET_URL, timeout=5) as resp:
-            body = resp.read().decode()
-            # TODO 2: ekstrak instance_id dari `body` sesuai format response
-            # yang kalian buat di app.py, lalu:
-            # with lock:
-            #     hasil[instance_id] += 1
-            pass
-    except Exception as e:
-        with lock:
-            hasil["ERROR"] += 1
+    with sem:
+        try:
+            with urllib.request.urlopen(TARGET_URL, timeout=5) as resp:
+                body = resp.read().decode("utf-8")
+                # Format dari app.py: "Ditangani oleh instance: <INSTANCE_ID>\n"
+                if "Ditangani oleh instance:" in body:
+                    instance_id = body.split("Ditangani oleh instance:")[1].strip()
+                else:
+                    instance_id = "UNKNOWN"
+
+                with lock:
+                    hasil[instance_id] += 1
+        except Exception:
+            with lock:
+                hasil["ERROR"] += 1
 
 
 def main():
@@ -45,8 +47,6 @@ def main():
         t = threading.Thread(target=kirim_request)
         threads.append(t)
         t.start()
-        # TODO 3: batasi jumlah thread aktif bersamaan sesuai CONCURRENCY
-        # (mis. dengan semaphore, atau proses batch per CONCURRENCY thread).
 
     for t in threads:
         t.join()
@@ -55,7 +55,8 @@ def main():
     print(f"\nSelesai dalam {durasi:.2f} detik")
     print("Distribusi beban per instance:")
     for instance_id, jumlah in hasil.most_common():
-        print(f"  {instance_id}: {jumlah} request")
+        pct = (jumlah / TOTAL_REQUESTS) * 100
+        print(f"  {instance_id}: {jumlah} request ({pct:.1f}%)")
 
 
 if __name__ == "__main__":
